@@ -1,7 +1,6 @@
 package verify
 
 import (
-	"crypto/ed25519"
 	"encoding/base64"
 	"fmt"
 	"log"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/LF-Decentralized-Trust-labs/identity-bot/identity-agent-core/relayproto"
 	keri "github.com/grapeid/keri-go"
+	"github.com/grapeid/sp-common/decode"
 )
 
 // Proving that a key belongs to the identifier enrolling with it.
@@ -67,19 +67,19 @@ func (KeyLog) Verify(aid, kelB64, publicKeyB64 string) Result {
 	if len(kelB64) > base64.RawURLEncoding.EncodedLen(relayproto.MaxKELBytes)+4 {
 		return Result{Reason: fmt.Sprintf("the key event log is larger than %d bytes", relayproto.MaxKELBytes)}
 	}
-	stream, err := decode(kelB64)
+	stream, err := decode.Base64(kelB64)
 	if err != nil {
-		return Result{Reason: "the key event log is not base64"}
+		return Result{Reason: "the key event log is not base64: " + err.Error()}
 	}
 	current, err := relayproto.CurrentKey(aid, stream)
 	if err != nil {
 		return Result{Reason: err.Error()}
 	}
-	presented, err := decode(publicKeyB64)
-	if err != nil || len(presented) != ed25519.PublicKeySize {
-		return Result{Reason: "the public key is not a base64 Ed25519 key"}
+	presented, err := decode.Ed25519Key(publicKeyB64)
+	if err != nil {
+		return Result{Reason: "the public key is not an Ed25519 key: " + err.Error()}
 	}
-	if !current.Equal(ed25519.PublicKey(presented)) {
+	if !current.Equal(presented) {
 		// The key is real and the identifier is real; they are not each
 		// other's. Most often a key the identity has since rotated away from.
 		return Result{Reason: "the key presented is not this identity's current signing key"}
@@ -103,16 +103,4 @@ func (Unverified) Verify(aid, _, _ string) Result {
 	log.Printf("[verify] WARNING: enrolling %q without checking the key belongs to it; "+
 		"this operator is open to identifier squatting", aid)
 	return Result{Verified: false, Reason: "verification is disabled on this operator"}
-}
-
-func decode(s string) ([]byte, error) {
-	s = strings.TrimSpace(s)
-	for _, enc := range []*base64.Encoding{
-		base64.RawURLEncoding, base64.URLEncoding, base64.StdEncoding, base64.RawStdEncoding,
-	} {
-		if raw, err := enc.DecodeString(s); err == nil {
-			return raw, nil
-		}
-	}
-	return nil, fmt.Errorf("not base64")
 }

@@ -2,11 +2,11 @@ package sign
 
 import (
 	"crypto/ed25519"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 
 	"github.com/LF-Decentralized-Trust-labs/identity-bot/identity-agent-core/relayproto"
+	"github.com/grapeid/sp-common/decode"
 )
 
 // Proving a request came from the identifier it claims.
@@ -35,42 +35,22 @@ func CanonicalBody(v interface{}) ([]byte, error) {
 }
 
 // VerifyEd25519 checks a signature over the canonical body.
+//
+// The key is qb64 or raw base64, the signature likewise, each read by the one
+// strict decoder in package decode: a key or a signature has one string per
+// spelling, so a service comparing them as strings is not comparing one value
+// written several ways.
 func VerifyEd25519(publicKeyB64, signatureB64 string, body []byte) error {
-	pubRaw, err := decode(publicKeyB64)
+	pub, err := decode.Ed25519Key(publicKeyB64)
 	if err != nil {
-		return fmt.Errorf("public key is not valid base64")
+		return fmt.Errorf("public key: %w", err)
 	}
-	if len(pubRaw) != ed25519.PublicKeySize {
-		return fmt.Errorf("public key is %d bytes, expected %d", len(pubRaw), ed25519.PublicKeySize)
-	}
-	sigRaw, err := decode(signatureB64)
+	sig, err := decode.Ed25519Signature(signatureB64)
 	if err != nil {
-		return fmt.Errorf("signature is not valid base64")
+		return fmt.Errorf("signature: %w", err)
 	}
-	if len(sigRaw) != ed25519.SignatureSize {
-		return fmt.Errorf("signature is %d bytes, expected %d", len(sigRaw), ed25519.SignatureSize)
-	}
-	if !ed25519.Verify(ed25519.PublicKey(pubRaw), body, sigRaw) {
+	if !ed25519.Verify(pub, body, sig) {
 		return fmt.Errorf("signature does not verify")
 	}
 	return nil
-}
-
-// decode accepts both standard and url-safe base64, padded or not.
-//
-// Signatures are written base64url without padding (ADR-049). Keys arrive in
-// whichever spelling a client's library produced, and refusing a valid key for
-// its spelling gives an error nobody can act on.
-func decode(s string) ([]byte, error) {
-	for _, enc := range []*base64.Encoding{
-		base64.StdEncoding,
-		base64.RawStdEncoding,
-		base64.URLEncoding,
-		base64.RawURLEncoding,
-	} {
-		if raw, err := enc.DecodeString(s); err == nil {
-			return raw, nil
-		}
-	}
-	return nil, fmt.Errorf("not base64")
 }

@@ -3,7 +3,7 @@
 Shared building blocks for the service-provider services — the URL relay, the
 mailbox, and whatever comes next.
 
-Three packages, all here for the same reason: **they must behave identically
+Four packages, all here for the same reason: **they must behave identically
 everywhere, and a copy per service is how that stops being true.**
 
 | Package | |
@@ -11,6 +11,7 @@ everywhere, and a copy per service is how that stops being true.**
 | `sign` | the canonical byte form a request is signed over, and Ed25519 verification |
 | `oobi` | validating a URL before fetching it, so a caller cannot aim this service at somewhere it shouldn't reach |
 | `verify` | proving an enrolling key belongs to the identifier claiming it |
+| `decode` | reading a key, a signature or a key event log one strict way, so each has one string per spelling |
 
 ## Who imports it
 
@@ -27,6 +28,7 @@ import (
     "github.com/grapeid/sp-common/sign"
     "github.com/grapeid/sp-common/oobi"
     "github.com/grapeid/sp-common/verify"
+    "github.com/grapeid/sp-common/decode"
 )
 ```
 
@@ -41,7 +43,7 @@ event log, in process, with keri-go.
 Run the tests with `go test ./...`. There is nothing to configure; it is a
 library.
 
-## Why these three, specifically
+## Why these four, specifically
 
 **`sign` fails silently when it drifts.** The canonical form is the exact byte
 string that gets signed. If a client and a service disagree by one character — a
@@ -69,6 +71,17 @@ holds the key they're presenting. It proves nothing about whose identifier it
 is, because anybody can generate a key, sign with it, and name somebody else's
 identifier. Only the identity's own key event log settles that, and asking it
 correctly is subtle enough that it should be done once.
+
+**`decode` fails open when it drifts.** A key or a signature that can be
+written several ways is one whose string cannot be compared, stored or
+remembered as seen without decoding it first. Each service used to decode its
+own way, and every copy was lenient: base64 read without strict mode ignores
+the bits left over in its last character (four strings per key, sixteen per
+signature), and qb64 read without its lead bits or its code checked has the
+same hole and reads a digest as a key. `decode` reads qb64 at its exact length,
+in base64url, with the right code and zero lead bits; raw base64 in any of the
+four alphabets, strictly; and never retries a failed qb64 value as something
+else. `sign` and `verify` read through it, and a service should too.
 
 ## How `verify` checks a key
 
