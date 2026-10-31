@@ -83,20 +83,51 @@ func LoadOrCreateIdentity(path string) (*Identity, error) {
 	if err != nil {
 		return nil, err
 	}
-	// O_EXCL: if another process created the file since it was found
-	// missing, this fails rather than writing a second key over the first.
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
+	if err := writeNewFile(path, out); err != nil {
 		return nil, fmt.Errorf("creating the service identity at %s: %w", path, err)
 	}
-	if _, err := f.Write(out); err != nil {
-		f.Close()
-		return nil, err
-	}
-	if err := f.Close(); err != nil {
-		return nil, err
-	}
 	return id, nil
+}
+
+// writeNewFile puts data at path all at once or not at all, and never over a
+// file already there. It is written and synced under a temporary name, then
+// linked into place, which fails if path exists. A crash leaves either no
+// identity file or a complete one: never an empty or partial file, which
+// would stop the service at its next start, perhaps after it had already
+// signed with a key that never reached the disk.
+func writeNewFile(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".identity-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Link(tmp.Name(), path); err != nil {
+		return err
+	}
+	// Sync the directory so the new name survives a crash too. Not every
+	// platform can open a directory for syncing; the file itself is synced
+	// either way.
+	if d, err := os.Open(dir); err == nil {
+		_ = d.Sync()
+		d.Close()
+	}
+	return nil
 }
 
 func readIdentity(path string, b []byte) (*Identity, error) {

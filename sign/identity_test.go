@@ -121,3 +121,29 @@ func TestWhatAServiceSignsVerifiesAgainstItsIdentifier(t *testing.T) {
 		t.Fatalf("qb64 signature is %q, want 88 characters under 0B", q)
 	}
 }
+
+// A new identity file is written whole and leaves nothing beside it, and an
+// existing one is never written over even when it appears between the check
+// and the write.
+func TestANewIdentityIsWrittenWholeAndNeverOverAnother(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "service_identity.json")
+	if _, err := LoadOrCreateIdentity(path); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Fatalf("creating the identity left %d files, want 1", len(entries))
+	}
+	before, _ := os.ReadFile(path)
+	if err := writeNewFile(path, []byte("another key")); err == nil {
+		t.Fatal("a new identity was written over an existing one")
+	}
+	after, _ := os.ReadFile(path)
+	if !bytes.Equal(before, after) {
+		t.Fatal("the existing identity file changed")
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Fatalf("a refused write left %d files, want 1", len(entries))
+	}
+}
