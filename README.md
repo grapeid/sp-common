@@ -8,7 +8,7 @@ everywhere, and a copy per service is how that stops being true.**
 
 | Package | |
 |---|---|
-| `sign` | the canonical byte form a request is signed over, and Ed25519 verification |
+| `sign` | the canonical byte form a request is signed over, Ed25519 verification, and a service's own signing identity (`LoadOrCreateIdentity`) |
 | `oobi` | validating a URL before fetching it, so a caller cannot aim this service at somewhere it shouldn't reach |
 | `verify` | proving an enrolling key belongs to the identifier claiming it |
 | `decode` | reading a key, a signature or a key event log one strict way, so each has one string per spelling |
